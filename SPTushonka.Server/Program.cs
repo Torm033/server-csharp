@@ -178,8 +178,13 @@ public static class Program
     {
         Console.OutputEncoding = Encoding.UTF8;
 
-        var configuration = await ConfigLoader.Initialize(_earlyLogger!, startupCancellation.Token);
+        var configuration = await ConfigLoader.Initialize(true, _earlyLogger!, startupCancellation.Token);
         var earlyServiceProvider = ProgramHelpers.CreateEarlySptProvider(loggerFactory, configuration, ProgramStatics.MODS());
+
+        if (!ProgramStatics.DEBUG())
+        {
+            earlyServiceProvider.GetRequiredService<DatabaseImporter>().VerifyShippedFiles();
+        }
 
         List<SptMod> loadedMods = [];
 
@@ -212,14 +217,8 @@ public static class Program
         var cancellationToken = startupCancellation.Token;
         var dbImporter = earlyServiceProvider.GetRequiredService<DatabaseImporter>();
 
-        var shouldVerify = !ProgramStatics.DEBUG();
-        if (shouldVerify)
-        {
-            await dbImporter.LoadHashesAsync(cancellationToken);
-        }
-
         var tables =
-            await dbImporter.LoadDatabaseAsync(shouldVerify, cancellationToken)
+            await dbImporter.LoadDatabaseAsync(cancellationToken)
             ?? throw new NullReferenceException("Failed to import database tables.");
 
         // Create web builder and logger
@@ -243,6 +242,8 @@ public static class Program
 
         // Configure Kestrel WS options and Handle fallback requests
         ConfigureWebApp(app);
+
+        app.ApplyConfigPresetsBeforeModsLoad();
 
         await app.Services.RunPreSptLoadCallbacks(_earlyLogger!, cancellationToken);
 
